@@ -1,0 +1,9 @@
+[project]
+name = "propclean"
+version = "0.1.0"
+description = "Turns messy property listings into data people can trust, with a full audit trail."
+requires-python = ">=3.10"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

@@ -1,0 +1,127 @@
+# Data-quality rules for the property cleaner.
+#
+# These are the defaults. Change them here without touching code; a Rules
+# page in the app is planned. Every import records which version of the
+# rules it ran under, so old results stay explainable.
+#
+# Spellings are compared ignoring case, extra spaces, underscores, hyphens
+# and dots, so "county_records", "County Records" and "COUNTY-RECORDS" all
+# match "county records".
+
+version: 1
+
+# ---------------------------------------------------------------------------
+# Columns: which headers in an uploaded file mean which field.
+# A file missing a required column is refused before anything is saved.
+# ---------------------------------------------------------------------------
+columns:
+  required: [address, city, state]
+  aliases:
+    record_id: [record id, row id]
+    id: [property id, listing id, source id]
+    address: [street, street address, address1, address line 1]
+    city: [town]
+    state: [st, state code]
+    zip: [zip code, zipcode, postal code, postcode]
+    property_type: [type, prop type]
+    beds: [bedrooms, bed, br]
+    baths: [bathrooms, bath, ba]
+    sqft: [square feet, sq ft, living area, living sqft]
+    year_built: [built, year]
+    lot_sqft: [lot size, lot]
+    list_price: [price, asking price, listing price]
+    arv_estimate: [arv, after repair value]
+    repair_estimate: [repairs, rehab estimate]
+    rent_estimate_monthly: [rent, monthly rent, rent estimate]
+    days_listed: [dom, days on market]
+    status: [listing status]
+    source: [data source, feed]
+    listed_date: [list date, date listed]
+
+# ---------------------------------------------------------------------------
+# Vocabularies: the standard name, then other spellings that mean the same.
+# ---------------------------------------------------------------------------
+sources:
+  County Records: [county, county record]
+  Partner Feed: [partner, partner feeds]
+  Agent Spreadsheet: [agent listing, agent, agent sheet]
+  Legacy System: [legacy]
+  Manual Entry: [manual]
+
+cities:
+  Atlanta: []
+  Dallas: []
+  Fort Worth: [ft worth]
+  Houston: []
+  Indianapolis: [indy]
+  Kansas City: [kansas cty, kc]
+  Memphis: []
+
+property_types:
+  Single Family: [sfr, sfh, single family home, single family residence]
+  Townhouse: [townhome, town house]
+  Duplex: [two family, 2 unit]
+  Condo: [condominium]
+
+statuses:
+  Active: [for sale, listed]
+  New: [new listing]
+  Pending: [under contract]
+  Sold: [closed]
+  Off Market: [withdrawn, expired]
+
+# ---------------------------------------------------------------------------
+# Dates: how ambiguous dates such as 05-04-2026 are read. See DECISIONS.md.
+# ---------------------------------------------------------------------------
+dates:
+  # false: look for evidence across the whole import, per separator (- or /).
+  # true:  look for evidence per source and separator. Use this once you know
+  #        each feed is consistent with itself.
+  group_inference_by_source: false
+  max_days_in_future: 0
+
+# ---------------------------------------------------------------------------
+# Validation thresholds (used by the validation step).
+# Starting values come from the reference set with a safety margin.
+# ---------------------------------------------------------------------------
+validation:
+  # Layer 1: impossible values. The field is cleared and flagged.
+  absolute:
+    list_price: {min: 10000, max: 20000000}
+    arv_estimate: {min: 10000, max: 20000000}
+    repair_estimate: {min: 0, max: 2000000}
+    rent_estimate_monthly: {min: 200, max: 50000}
+    sqft: {min: 300, max: 20000}
+    lot_sqft: {min: 0, max: 5000000}
+    beds: {min: 0, max: 20}
+    baths: {min: 0, max: 20}
+    year_built: {min: 1700, max_years_ahead: 1}
+    days_listed: {min: 0, max: 3650}
+
+  # Typed-in "unknown" markers. Any 5+ digit value made of one repeated
+  # digit (99999, 9999999) is also treated as a placeholder.
+  placeholders:
+    fields: [list_price, arv_estimate, repair_estimate, rent_estimate_monthly, sqft, lot_sqft]
+    values: [1234567, 123456]
+    repeated_digit_min_length: 5
+
+  # Layer 2: numbers that check each other. Reference-set range in brackets.
+  ratios:
+    price_to_arv:   {numerator: list_price, denominator: arv_estimate, min: 0.4, max: 1.2}     # [0.52 .. 0.93]
+    price_per_sqft: {numerator: list_price, denominator: sqft, min: 30, max: 600}              # [49 .. 324]
+    arv_per_sqft:   {numerator: arv_estimate, denominator: sqft, min: 40, max: 800}            # [60 .. 409]
+    rent_to_arv:    {numerator: rent_estimate_monthly, denominator: arv_estimate, min: 0.003, max: 0.02}  # [0.006 .. 0.011]
+
+  # Layer 3: compare with approved history.
+  history:
+    metric: price_per_sqft
+    min_records: 10            # per group before the check switches on
+    group_levels: [city, state]  # try city first, then state, else skip
+    max_robust_z: 4            # distance from the median, in MAD units
+
+# ---------------------------------------------------------------------------
+# Merging duplicates. See DECISIONS.md, "When sources disagree".
+# ---------------------------------------------------------------------------
+merge:
+  # Only shown to a reviewer as a suggestion when sources are tied.
+  tie_break_suggestion: [County Records, Partner Feed, Legacy System, Agent Spreadsheet, Manual Entry]
