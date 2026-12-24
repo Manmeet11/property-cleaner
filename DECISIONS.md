@@ -301,7 +301,7 @@ It also showed a limit of rules learned from one dataset: the price-per-sqft max
 5. ~~Export~~ (done in step 3).
 6. **Deploy** (ready): README with run, test and deploy steps; runtime and dev requirements split; a clean install passes all 299 tests.
 7. **Rules page** (done). See section 9.
-8. **Phone layout** (checked on a phone; fixes in section 11). 351 tests in total, 69 of them also on Postgres.
+8. **Phone layout** (checked on a phone; fixes in section 11). 352 tests in total, 69 of them also on Postgres.
 9. **Stretch:** import rollback button, a trend chart per source (the overall trend and each source's change since its last import are done).
 
 ## Not doing (yet)

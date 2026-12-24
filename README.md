@@ -32,7 +32,7 @@ Takes messy property listings from several sources and produces data people can 
 | Duplicates detected and handled by an explainable rule | Same house = same standardized address + city + state (DECISIONS.md §1). Near-misses go to review, never merged automatically. |
 | Human decisions land in a review queue; approve, reject or edit; persists | Review queue page. Decisions are stored with name, time and note, and later imports respect them (DECISIONS.md §11). |
 | Clean data can be exported | Export page. |
-| Validation and dedupe rules are tested | `tests/`: 351 tests, including an end-to-end check that all 30 reference houses come out exactly matching `data/properties.csv`. |
+| Validation and dedupe rules are tested | `tests/`: 352 tests, including an end-to-end check that all 30 reference houses come out exactly matching `data/properties.csv`. |
 
 And the open questions: what's fixed, flagged or rejected (§2), which source wins and whether it depends on the field (§6), data quality as one number (§8), and keeping a bad import from corrupting good data (§7).
 
@@ -113,6 +113,20 @@ The second line runs the database tests on Postgres. Use a **separate Neon branc
 
 Community Cloud hosts apps in the US, so a US region for the Neon project keeps the two close.
 
+## Recording the walkthrough video
+
+`tools/walkthrough/record_walkthrough.py` records a narrated 4-minute walkthrough of the live app. Playwright drives Chromium at 1280×720, macOS `say` speaks the narration, and ffmpeg joins them into `tools/walkthrough/output/walkthrough.mp4`. The narration quotes the app's real numbers, worked out on the day of recording, so the database must start empty:
+
+```bash
+brew install ffmpeg
+pip install -r tools/walkthrough/requirements.txt
+python -m playwright install chromium
+python -m propclean.db reset --yes          # DELETES ALL DATA in the database DATABASE_URL points to
+python tools/walkthrough/record_walkthrough.py
+```
+
+Options: `--headed` to watch it run, `--voice` and `--rate` for the voice, `--url` for another copy of the app.
+
 ## Layout
 
 ```
@@ -131,7 +145,8 @@ propclean/
   report.py             the sentences and tables the screens show
   store.py              the database: imports in one transaction, review actions, history
   db.py                 tables and connection settings (Postgres/Neon and SQLite)
-tests/                  351 tests; the database ones also run on Postgres
+tests/                  352 tests; the database ones also run on Postgres
+tools/walkthrough/      records the narrated walkthrough video
 data/                   the sample files from the brief, plus two test files (below)
 ```
 

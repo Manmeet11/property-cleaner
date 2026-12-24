@@ -207,14 +207,30 @@ def check(engine: Engine) -> str:
     return f"Connected: {str(version).split(' on ')[0]}. {tables}."
 
 
+def reset(engine: Engine) -> None:
+    """Delete everything and recreate empty tables, in one go, so a running app
+    keeps working (it only creates tables when it starts)."""
+    metadata.drop_all(engine)
+    init_db(engine)
+
+
 if __name__ == "__main__":
-    # python -m propclean.db init    create tables (uses DATABASE_URL_DIRECT if set)
-    # python -m propclean.db check   test the connection (uses DATABASE_URL)
-    command = sys.argv[1] if len(sys.argv) == 2 else None
+    # python -m propclean.db init          create tables (uses DATABASE_URL_DIRECT if set)
+    # python -m propclean.db check         test the connection (uses DATABASE_URL)
+    # python -m propclean.db reset --yes   DELETE ALL DATA and start empty (uses DATABASE_URL_DIRECT if set)
+    command, flags = (sys.argv[1] if len(sys.argv) > 1 else None), sys.argv[2:]
+    target = os.environ.get("DATABASE_URL_DIRECT") or os.environ.get("DATABASE_URL")
     if command == "init":
-        init_db(make_engine(os.environ.get("DATABASE_URL_DIRECT") or os.environ["DATABASE_URL"]))
+        init_db(make_engine(target))
         print("Tables are ready.")
     elif command == "check":
         print(check(make_engine()))
+    elif command == "reset":
+        host = make_url(normalize_url(target)).host or target
+        if flags != ["--yes"]:
+            sys.exit(f"This deletes ALL imports, properties, decisions and rules in {host}.\n"
+                     "Run again with --yes to do it: python -m propclean.db reset --yes")
+        reset(make_engine(target))
+        print(f"Reset {host}: all tables are empty.")
     else:
-        sys.exit("usage: python -m propclean.db init | check")
+        sys.exit("usage: python -m propclean.db init | check | reset --yes")

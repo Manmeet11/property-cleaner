@@ -34,6 +34,6 @@ Full reasoning and evidence: [DECISIONS.md](DECISIONS.md), section numbers in br
 - **Login.** Names are recorded, not verified.
 
 **How it was checked:**
-- 347 tests, the database ones also on Postgres.
+- 352 tests, the database ones also on Postgres.
 - An end-to-end test reproduces the 30 reference houses field for field.
 - A file of unseen cases found five bugs the sample never triggered, now fixed.

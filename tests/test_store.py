@@ -166,3 +166,11 @@ def test_rules_version_is_recorded(store, rules, messy):
     apply(store, rules, messy)
     assert store.imports()[0]["rules_fingerprint"] == rules.fingerprint
     assert count(store, db.rule_versions) == 1
+
+
+def test_reset_empties_everything_and_the_store_keeps_working(store, rules, messy):
+    apply(store, rules, messy)
+    db.reset(store.engine)
+    assert count(store, db.imports) == 0 and count(store, db.properties) == 0
+    apply(store, rules, messy)                       # the same file imports again after a reset
+    assert count(store, db.properties) == 120

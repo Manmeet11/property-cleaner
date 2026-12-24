@@ -3,8 +3,11 @@
 .streamlit/secrets.toml
 # Python
 .venv/
+.venv-video/
 __pycache__/
 .pytest_cache/
 *.db
 # Mac
 .DS_Store
+# Walkthrough recordings
+tools/walkthrough/output/
