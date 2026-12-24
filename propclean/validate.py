@@ -48,7 +48,12 @@ def fmt(field_name: str, x: Any) -> str:
     if isinstance(x, (int, float)) and field_name in NO_GROUPING:
         return str(int(x)) if float(x).is_integer() else str(x)
     if isinstance(x, (int, float)):
-        text = f"{x:,.0f}" if float(x).is_integer() else f"{x:,.2f}"
+        if float(x).is_integer():
+            text = f"{x:,.0f}"
+        elif field_name in MONEY:
+            text = f"{x:,.2f}"
+        else:
+            text = f"{x:,.2f}".rstrip("0").rstrip(".")      # 2.5 baths, not 2.50
         return f"${text}" if field_name in MONEY else text
     return str(x)
 

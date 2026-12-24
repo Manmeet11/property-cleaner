@@ -227,3 +227,34 @@ def test_rules_page_works_with_rules_saved_by_an_earlier_version(unseen, rules):
     at = open_rules_from_boston()
     assert not at.exception
     assert at.number_input(key=f"setting-report.min_rows_to_compare-{Rules.from_dict(older).fingerprint}").value == 5
+
+
+# --- phones -------------------------------------------------------------------------
+
+def test_tables_keep_their_first_column_in_view(imported):
+    import json
+    at = run()
+    pinned = [json.loads(d.proto.columns) for d in at.dataframe]
+    assert pinned[0]["Problem"]["pinned"] and pinned[1]["Source"]["pinned"]
+
+
+def test_name_can_be_entered_on_the_queue_page_itself(imported):
+    at = open_queue()                                     # no name in the sidebar
+    first = next(b for b in at.button if b.label.startswith("Use $322,000"))
+    assert first.disabled
+    at.text_input(key="name-review").input("Manmeet").run()
+    assert not at.exception
+    assert not next(b for b in at.button if b.label.startswith("Use $322,000")).disabled
+    assert at.text_input(key="user_name").value == "Manmeet"           # the sidebar box shows it too
+
+
+def test_duplicate_view_marks_missing_values_with_a_dash(db_url, rules):
+    store = Store.from_url(db_url, create=True)
+    for row in ("3954 Magnolia St,Atlanta,GA,30361,144000,,County Records",
+                "3945 Magnolia St,Atlanta,GA,30361,144000,1800,Partner Feed"):
+        store.apply_import(f"address,city,state,zip,list_price,sqft,source\n{row}\n".encode(), row[:4] + ".csv",
+                           rules, today=date(2026, 12, 23), actor="user:Manmeet")
+    at = open_queue()
+    comparison = at.dataframe[0].value
+    sqft = comparison[comparison["Field"] == "Square footage"].iloc[0]
+    assert (sqft["First"], sqft["Second"], sqft["Same?"]) in {("empty", "1,800", "–"), ("1,800", "empty", "–")}

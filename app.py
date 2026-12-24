@@ -102,8 +102,10 @@ def imports_page() -> None:
             "This is reference data",
             help="Trusted, already-checked data. Later imports are compared against it, "
                  "and it isn't counted in source quality trends.")
+    if uploaded:
+        ask_for_name("import")
     blocked = None if uploaded and current_user() else (
-        "Choose a file to import." if not uploaded else "Enter your name in the sidebar first.")
+        "Choose a file to import." if not uploaded else "Enter your name first.")
     if st.button("Import file", type="primary", disabled=bool(blocked)):
         try:
             with st.spinner("Cleaning and saving…"):
@@ -164,7 +166,7 @@ def render_report(imp: dict, imports: list[dict], store: Store) -> None:
             st.switch_page(REVIEW_PAGE)
 
     st.markdown("#### What was found, and what happened to it")
-    st.dataframe(fixes_table(summary), hide_index=True, width="stretch")
+    table(fixes_table(summary), pin="Problem")
     notes = [FIXES_TABLE_NOTE, *date_notes(summary)]
     if upgrade(summary).get("upgraded_from_old_format"):
         notes.append("This report was saved by an earlier version, so its fixed/left split is approximate. "
@@ -176,11 +178,41 @@ def render_report(imp: dict, imports: list[dict], store: Store) -> None:
         st.caption(note)
 
     st.markdown("#### Sources, worst first")
-    st.dataframe(source_trends(imp, imports, minimum), hide_index=True, width="stretch")
+    table(source_trends(imp, imports, minimum), pin="Source")
 
 
 SHOWN_FIELDS = ["address", "city", "state", "zip", "list_price", "beds", "baths", "sqft", "year_built", "lot_sqft",
                 "property_type", "status", "arv_estimate", "rent_estimate_monthly", "listed_date"]
+
+
+ROW_PX, HEADER_PX = 35, 38
+
+
+def table(rows, *, pin: str | None = None, max_rows: int | None = None, **kw) -> None:
+    """A read-only table that works on a phone: the first column stays in view
+    while the rest scrolls sideways, and short tables show every row instead of
+    scrolling inside themselves. Long tables (max_rows) still scroll inside."""
+    count = len(rows)
+    shown = count if max_rows is None else min(count, max_rows)
+    config = dict(kw.pop("column_config", {}) or {})
+    if pin:
+        config[pin] = st.column_config.Column(pinned=True)
+    st.dataframe(rows, hide_index=True, width="stretch", height=HEADER_PX + ROW_PX * max(shown, 1) + 2,
+                 column_config=config, **kw)
+
+
+def ask_for_name(where: str) -> None:
+    """On a phone the sidebar is hidden, so ask on the page itself when needed."""
+    if current_user():
+        return
+    st.text_input("Your name", key=f"name-{where}", on_change=_remember_name_from, args=(f"name-{where}",),
+                  placeholder="Recorded with each import and decision",
+                  help="Also in the sidebar (open it with » at the top left).")
+
+
+def _remember_name_from(key: str) -> None:
+    st.session_state["actor_name"] = st.session_state[key]
+    st.session_state["user_name"] = st.session_state[key]      # keep the sidebar box in step
 
 
 def flash(message: str) -> None:
@@ -232,7 +264,8 @@ def review_page() -> None:
     item = waiting[0]
     st.caption(f"{len(items)} open. Most important first: duplicates, then prices, then missing values.")
     if not current_user():
-        st.warning("Enter your name in the sidebar to make decisions; each one is recorded with your name.")
+        st.warning("Enter your name to make decisions; each one is recorded with your name.")
+        ask_for_name("review")
 
     props = {p["key"]: p for p in store.properties()}
     if item["kind"] == "possible_duplicate":
@@ -244,9 +277,9 @@ def review_page() -> None:
         skipped.add(item["id"])
         st.rerun()
     with st.expander(f"All {len(items)} open items"):
-        st.dataframe([{"Property": address_of(props.get(i["property_key"])), "Problem": problem_label(i),
-                       "Field": label(i["field"]) if i["field"] else "", "What needs deciding": i["reason"]}
-                      for i in items], hide_index=True, width="stretch")
+        table([{"Property": address_of(props.get(i["property_key"])), "Problem": problem_label(i),
+                "Field": label(i["field"]) if i["field"] else "", "What needs deciding": i["reason"]}
+               for i in items], pin="Property", max_rows=15)
 
 
 def address_of(prop: dict | None) -> str:
@@ -301,9 +334,9 @@ def exclude_controls(prop: dict, store: Store, user: str | None, key_suffix: Any
 
 def property_values(prop: dict, highlight: str | None = None) -> None:
     sources = prop["field_sources"]
-    st.dataframe([{"Field": label(f) + ("  ◀" if f == highlight else ""), "Value": show(f, prop["data"].get(f)),
-                   "From": ", ".join(sources.get(f) or [])}
-                  for f in SHOWN_FIELDS if f in prop["data"]], hide_index=True, width="stretch")
+    table([{"Field": label(f) + ("  ◀" if f == highlight else ""), "Value": show(f, prop["data"].get(f)),
+            "From": ", ".join(sources.get(f) or [])}
+           for f in SHOWN_FIELDS if f in prop["data"]], pin="Field")
     st.caption(f"Sources: {', '.join(prop['sources'])}. Records: {len(prop['record_ids'])}.")
 
 
@@ -312,11 +345,12 @@ def review_duplicate(item: dict, props: dict, store: Store, rules) -> None:
     with st.container(border=True):
         st.markdown("#### Are these the same house?")
         st.markdown(item["reason"])
-        st.dataframe([{"Field": label(f), "First": show(f, a["data"].get(f)), "Second": show(f, b["data"].get(f)),
-                       "Same?": "yes" if a["data"].get(f) == b["data"].get(f) and a["data"].get(f) is not None
-                       else ("unknown" if a["data"].get(f) is None or b["data"].get(f) is None else "no")}
-                      for f in SHOWN_FIELDS], hide_index=True, width="stretch")
-        st.caption(f"First: {', '.join(a['sources'])}. Second: {', '.join(b['sources'])}. "
+        table([{"Field": label(f), "First": show(f, a["data"].get(f)), "Second": show(f, b["data"].get(f)),
+                "Same?": "yes" if a["data"].get(f) == b["data"].get(f) and a["data"].get(f) is not None
+                else ("–" if a["data"].get(f) is None or b["data"].get(f) is None else "no")}
+               for f in SHOWN_FIELDS], pin="Field")
+        st.caption(f"“–” means one of them has no value. First: {', '.join(a['sources'])}. "
+                   f"Second: {', '.join(b['sources'])}. "
                    "Merging keeps the chosen address; any other value that differs becomes a proposed change.")
         cols = st.columns(3)
         for col, keep, other in ((cols[0], a, b), (cols[1], b, a)):
@@ -361,11 +395,11 @@ def properties_page() -> None:
 
     st.markdown("#### History")
     st.caption("Everything that happened to this property and its records, newest first.")
-    st.dataframe(history_rows(store.history(prop["key"]), viewer_timezone()), hide_index=True, width="stretch")
+    table(history_rows(store.history(prop["key"]), viewer_timezone()), pin="When", max_rows=12)
 
     st.markdown("#### Records, as received")
-    st.dataframe([{"Record": r["id"], "Import": f"#{r['import_id']}", "Source": r["source"], **r["raw"]}
-                  for r in store.records_for(prop["key"])], hide_index=True, width="stretch")
+    table([{"Record": r["id"], "Import": f"#{r['import_id']}", "Source": r["source"], **r["raw"]}
+           for r in store.records_for(prop["key"])], pin="Record", max_rows=10)
 
 
 def as_records(data) -> list[dict]:
@@ -403,7 +437,8 @@ def rules_page() -> None:
                 [{"key": r["key"], "Field": r["Field"], f"Lowest allowed{suffix}": r["Lowest allowed"],
                   f"Highest allowed{suffix}": r["Highest allowed"]} for r in rows],
                 key=f"limits-{group}-{fp}", hide_index=True, disabled=["Field"], width="stretch",
-                column_config={"key": None, f"Lowest allowed{suffix}": number, f"Highest allowed{suffix}": number}))
+                column_config={"key": None, "Field": st.column_config.Column(pinned=True),
+                               f"Lowest allowed{suffix}": number, f"Highest allowed{suffix}": number}))
             limits += [{"key": r["key"], "Field": r["Field"], "Lowest allowed": r[f"Lowest allowed{suffix}"],
                         "Highest allowed": r[f"Highest allowed{suffix}"]} for r in edited]
         st.markdown("**Year built**")
@@ -429,7 +464,7 @@ def rules_page() -> None:
                 [{"key": r["key"], "Check": r["Check"], low: r["Lowest allowed"], high: r["Highest allowed"]}
                  for r in groups[group]],
                 key=f"ratios-{group}-{fp}", hide_index=True, disabled=["Check"], width="stretch",
-                column_config={"key": None, low: number, high: number}))
+                column_config={"key": None, "Check": st.column_config.Column(pinned=True), low: number, high: number}))
             ratios += [{"key": r["key"], "Check": r["Check"], "Lowest allowed": r[low], "Highest allowed": r[high]}
                        for r in edited]
     with words_tab:
@@ -454,9 +489,8 @@ def rules_page() -> None:
         if not history:
             st.caption("No changes yet.")
         else:
-            st.dataframe([{"When": format_time(h["activated_at"], tz), "Who": h["activated_by"].removeprefix("user:"),
-                           "Why": h["note"], "Version": h["fingerprint"]} for h in history],
-                         hide_index=True, width="stretch")
+            table([{"When": format_time(h["activated_at"], tz), "Who": h["activated_by"].removeprefix("user:"),
+                    "Why": h["note"], "Version": h["fingerprint"]} for h in history], pin="When", max_rows=10)
             older = [h for h in history if h["fingerprint"] != fp]
             options = older + ([None] if fp != default_rules().fingerprint else [])
             if options:
@@ -492,7 +526,7 @@ def rules_page() -> None:
         if shown and shown[0] == proposed.fingerprint:
             result = shown[1]
             st.caption("The last import's rows, run as a fresh import under each set of rules.")
-            st.dataframe(result["table"], hide_index=True, width="stretch")
+            table(result["table"], pin="Measure")
             for title, rows in (("Would no longer need a person", result["closed"]),
                                 ("Would newly need a person", result["opened"])):
                 if rows:
@@ -505,7 +539,8 @@ def rules_page() -> None:
         act(lambda: store.save_rules(proposed, actor=user, note=note, previous=current),
             "The new rules are in force. Imports from now on use them.")
     if not user:
-        st.caption("Enter your name in the sidebar to change the rules.")
+        st.caption("Enter your name to change the rules.")
+        ask_for_name("rules")
 
 
 def export_page() -> None:
@@ -520,7 +555,7 @@ def export_page() -> None:
     st.download_button(f"Download {len(rows)} properties as CSV", to_csv(rows),
                        file_name=f"properties-{'ready' if only_ready else 'all'}-{today()}.csv",
                        mime="text/csv", type="primary")
-    st.dataframe(rows[:200], hide_index=True, width="stretch", column_order=export_columns(rows))
+    table(rows[:200], pin="property_key", max_rows=12, column_order=export_columns(rows))
 
 
 # ---------------------------------------------------------------------------
@@ -533,6 +568,8 @@ if not URL:
              ".streamlit/secrets.toml (see secrets.toml.example).")
     st.stop()
 
+# Room at the bottom so content can scroll clear of Streamlit Cloud's floating buttons on phones.
+st.html("<style>[data-testid='stMainBlockContainer'], .block-container {padding-bottom: 7rem;}</style>")
 sidebar()
 IMPORTS_PAGE = st.Page(imports_page, title="Imports", icon="📥", default=True)
 REVIEW_PAGE = st.Page(review_page, title="Review queue", icon="✅")

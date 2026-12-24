@@ -32,7 +32,7 @@ Takes messy property listings from several sources and produces data people can 
 | Duplicates detected and handled by an explainable rule | Same house = same standardized address + city + state (DECISIONS.md §1). Near-misses go to review, never merged automatically. |
 | Human decisions land in a review queue; approve, reject or edit; persists | Review queue page. Decisions are stored with name, time and note, and later imports respect them (DECISIONS.md §11). |
 | Clean data can be exported | Export page. |
-| Validation and dedupe rules are tested | `tests/`: 347 tests, including an end-to-end check that all 30 reference houses come out exactly matching `data/properties.csv`. |
+| Validation and dedupe rules are tested | `tests/`: 351 tests, including an end-to-end check that all 30 reference houses come out exactly matching `data/properties.csv`. |
 
 And the open questions: what's fixed, flagged or rejected (§2), which source wins and whether it depends on the field (§6), data quality as one number (§8), and keeping a bad import from corrupting good data (§7).
 
@@ -131,7 +131,7 @@ propclean/
   report.py             the sentences and tables the screens show
   store.py              the database: imports in one transaction, review actions, history
   db.py                 tables and connection settings (Postgres/Neon and SQLite)
-tests/                  347 tests; the database ones also run on Postgres
+tests/                  351 tests; the database ones also run on Postgres
 data/                   the sample files from the brief, plus two test files (below)
 ```
 

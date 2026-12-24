@@ -169,3 +169,8 @@ def test_good_edits(rules, field, text, values, expected):
 def test_edits_go_through_the_same_checks_as_imports(rules, field, text, values, message):
     with pytest.raises(EditRefused, match=message):
         parse_edit(field, text, values, rules, today=TODAY)
+
+
+def test_fractions_are_shown_without_trailing_zeros():
+    assert show("baths", 2.5) == "2.5" and show("baths", 2.25) == "2.25" and show("baths", 2.0) == "2"
+    assert show("list_price", 1234.5) == "$1,234.50"            # money keeps its cents

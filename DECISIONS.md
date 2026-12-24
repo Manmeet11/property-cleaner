@@ -257,6 +257,13 @@ People enter their name in the sidebar; it is recorded with every import and dec
 - **Display:** years and ZIPs are shown without thousands separators ("2009", not "2,009"), in the queue and in messages alike.
 - **Who:** the name entered in the sidebar is recorded with every decision. It is kept in the session across pages; the first version lost it when the page changed, which left every button disabled.
 
+**On a phone** (checked on an iPhone with the deployed app):
+
+- Every table keeps its first column (Problem, Source, Field…) pinned while the rest scrolls sideways; before, scrolling hid which row was which.
+- Short tables show all their rows instead of scrolling inside the page. Long ones (history, records, the open-items list) still scroll inside on purpose.
+- The sidebar is hidden on phones, so the review queue, import and Rules pages ask for your name on the page when it's missing; either box fills both.
+- There's room at the bottom of each page, because Streamlit Community Cloud adds floating buttons there that the app can't remove.
+
 ## 12. Storage and deployment
 
 - **Production:** Postgres on Neon, connected with the pooled connection string (hostname contains `-pooler`). Neon's Free plan suspends the database after 5 minutes idle, so SQLAlchemy uses `pool_pre_ping=True` to replace connections closed during sleep. Schema setup uses the direct (non-pooled) string.
@@ -293,8 +300,9 @@ It also showed a limit of rules learned from one dataset: the price-per-sqft max
 4. **Review queue** (done; 290 tests, the storage and review ones also on Postgres 16): one item at a time with approve, reject and edit; a side-by-side view for possible duplicates; a Properties page with each house's values, raw records and full history. See section 11.
 5. ~~Export~~ (done in step 3).
 6. **Deploy** (ready): README with run, test and deploy steps; runtime and dev requirements split; a clean install passes all 299 tests.
-7. **Rules page** (done; 347 tests, 69 of them on Postgres too). See section 9.
-8. **Stretch:** import rollback button, a trend chart per source (the overall trend and each source's change since its last import are done).
+7. **Rules page** (done). See section 9.
+8. **Phone layout** (checked on a phone; fixes in section 11). 351 tests in total, 69 of them also on Postgres.
+9. **Stretch:** import rollback button, a trend chart per source (the overall trend and each source's change since its last import are done).
 
 ## Not doing (yet)
 
