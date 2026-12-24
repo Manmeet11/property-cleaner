@@ -19,7 +19,7 @@ from sqlalchemy.engine import Connection
 
 from . import db
 from .db import (audit_events, decisions, distinct_pairs, imports, key_links, properties, records, review_items,
-                 rule_versions, utcnow)
+                 rule_activations, rule_versions, utcnow)
 from .dedupe import Property, group_records, merge_property
 from .normalize import NormalizedRecord
 from .normalize import Issue
@@ -593,3 +593,42 @@ class Store:
 
     def _excluded_keys(self, conn: Connection) -> list[str]:
         return [r.key for r in conn.execute(select(properties.c.key).where(properties.c.status == "excluded"))]
+
+    # -- rules ---------------------------------------------------------------
+
+    def active_rules(self, default: Rules) -> Rules:
+        """The rules in force: the latest saved from the Rules page, else the defaults (rules.yaml)."""
+        with self.engine.connect() as conn:
+            row = conn.execute(select(rule_versions.c.rules).join(
+                rule_activations, rule_activations.c.fingerprint == rule_versions.c.fingerprint)
+                .order_by(rule_activations.c.id.desc()).limit(1)).first()
+        return Rules.from_dict(row.rules) if row else default
+
+    def save_rules(self, rules: Rules, *, actor: str, note: str, previous: Rules) -> None:
+        """Make these rules the ones in force. Every version is kept, so any can be restored."""
+        if not note.strip():
+            raise ValueError("Say why the rules are changing; it's kept with this version.")
+        with self.engine.begin() as conn:
+            self._ensure_rules(conn, previous, actor)
+            self._ensure_rules(conn, rules, actor)
+            conn.execute(insert(rule_activations).values(fingerprint=rules.fingerprint, activated_at=utcnow(),
+                                                         activated_by=actor, note=note.strip()))
+            conn.execute(insert(audit_events), [_event(actor, None, "rules", rules.fingerprint, rule="rules.changed",
+                                                       action="activated", before=previous.fingerprint,
+                                                       after=rules.fingerprint, reason=note.strip())])
+
+    def rule_history(self) -> list[dict]:
+        """Every time rules were put in force, newest first, with the rules themselves."""
+        with self.engine.connect() as conn:
+            return [dict(r) for r in conn.execute(
+                select(rule_activations, rule_versions.c.rules).join(
+                    rule_versions, rule_versions.c.fingerprint == rule_activations.c.fingerprint)
+                .order_by(rule_activations.c.id.desc())).mappings()]
+
+    def import_rows(self, import_id: int) -> list[dict]:
+        """An import's rows as standard fields, for previewing rule changes."""
+        with self.engine.connect() as conn:
+            mapped = conn.execute(select(imports.c.columns).where(imports.c.id == import_id)).scalar_one()["mapped"]
+            raw = [r.raw for r in conn.execute(select(records.c.raw).where(records.c.import_id == import_id)
+                                               .order_by(records.c.row_number))]
+        return [{mapped[h]: v for h, v in row.items() if h in mapped} for row in raw]

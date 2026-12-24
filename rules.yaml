@@ -81,6 +81,13 @@ dates:
   max_days_in_future: 0
 
 # ---------------------------------------------------------------------------
+# Reports: a quality score from a handful of rows says little, so a source
+# (or a whole file) with fewer rows than this isn't compared with earlier imports.
+# ---------------------------------------------------------------------------
+report:
+  min_rows_to_compare: 5
+
+# ---------------------------------------------------------------------------
 # Validation thresholds (used by the validation step).
 # Starting values come from the reference set with a safety margin.
 # ---------------------------------------------------------------------------

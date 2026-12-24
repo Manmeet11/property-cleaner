@@ -200,7 +200,8 @@ def summarize(result: ImportResult, rules: Rules) -> dict[str, Any]:
         for name, s in sorted(per_source.items())}
 
     review_items = sum(row["needs_person"] for row in problems)
-    ready = sum(is_ready(p, rules) for p in props)
+    paired = {k for c in result.candidates for k in (c.key_a, c.key_b)}
+    ready = sum(is_ready(p, rules) and p.key not in paired for p in props)
     return {
         "rules_fingerprint": result.rules_fingerprint,
         "records_in": len(records),

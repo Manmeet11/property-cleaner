@@ -72,9 +72,12 @@ def test_queue_starts_with_the_price_tie(imported):
     assert at.markdown[0].value == "#### 4347 Ash Ave, Indianapolis: price"
     labels = [b.label for b in at.button]
     assert "Use $322,000 (Legacy System), suggested" in labels and "Use $341,000 (County Records)" in labels
+    assert any("matched Legacy System 2 of 2, County Records 0 of 2" in c.value for c in at.caption)
+
+
 def test_decisions_need_a_name(imported):
     at = open_queue()
-    assert next(b for b in at.button if b.label.startswith("Use $341,000")).disabled
+    assert next(b for b in at.button if b.label.startswith("Use $322,000")).disabled
     assert "Enter your name" in at.warning[0].value
 
 
@@ -113,15 +116,26 @@ def test_export_csv(imported):
 
 
 def test_second_import_shows_the_change_and_a_trend(imported, rules):
-    clean_rows = ("address,city,state,zip,list_price,source\n"
-                  "1 Elm St,Dallas,TX,75236,189000,Partner Feed\n"
-                  "2 Elm St,Dallas,TX,75236,195000,Partner Feed\n").encode()
-    imported.apply_import(clean_rows, "week2.csv", rules, today=date(2026, 12, 30), actor="user:Manmeet")
+    rows = "".join(f"{n} Elm St,Dallas,TX,75236,{180000 + n * 1000},Partner Feed\n" for n in range(1, 6))
+    imported.apply_import(("address,city,state,zip,list_price,source\n" + rows).encode(), "week2.csv", rules,
+                          today=date(2026, 12, 30), actor="user:Manmeet")
     at = run()
     assert not at.exception
     assert at.metric[0].value == "100%"
     assert at.metric[0].delta == "+19.3 points since last import"
     assert len(at.get("vega_lite_chart")) == 1
+    assert any("One point per import with at least 5 rows" in c.value for c in at.caption)
+
+
+def test_a_tiny_import_is_not_compared(imported, rules):
+    tiny = "address,city,state,zip,list_price,source\n1 Elm St,Dallas,TX,75236,180000,Partner Feed\n"
+    imported.apply_import(tiny.encode(), "tiny.csv", rules, today=date(2026, 12, 30), actor="user:Manmeet")
+    at = run()
+    assert not at.exception and not at.metric[0].delta
+    assert any("Too few rows to compare (1 row; needs 5)." == c.value for c in at.caption)
+    assert len(at.get("vega_lite_chart")) == 0                       # one comparable import: nothing to chart
+    sources = at.dataframe[1].value
+    assert list(sources["Compared with last time"]) == ["Too few rows to compare (1 row; needs 5)"]
 
 
 def test_property_page_shows_its_history(imported):
@@ -147,3 +161,69 @@ def test_duplicate_review(db_url, rules):
     next(b for b in at.button if b.label == "Same house: keep 3954 Magnolia St").click().run()
     assert not at.exception and "Merged 3945 Magnolia St into 3954 Magnolia St" in at.success[0].value
     assert [p["data"]["address"] for p in store.properties()] == ["3954 Magnolia St"]
+
+
+@pytest.fixture
+def unseen(imported, rules, data_dir):
+    imported.apply_import((data_dir / "test-unseen.csv").read_bytes(), "test-unseen.csv", rules,
+                          today=date(2026, 12, 23), actor="user:Manmeet")
+    return imported
+
+
+def open_rules_from_boston(name="Manmeet"):
+    at = open_queue(name)
+    at.selectbox[0].set_value("Numbers that don't add up").run()
+    assert at.markdown[0].value.startswith("#### 14 Beacon St, Boston")
+    assert any("Price per sqft is $676" in m.value for m in at.markdown)
+    next(b for b in at.button if b.label == "Open the Rules page").click().run()
+    assert not at.exception and at.title[0].value == "Rules"
+    return at
+
+
+def test_rules_page_from_a_review_item(unseen):
+    at = open_rules_from_boston()
+    assert any("defaults from rules.yaml" in c.value for c in at.caption)
+    assert any("No changes yet" in c.value for c in at.caption)
+
+
+def test_changing_a_setting_preview_and_save(unseen, rules):
+    at = open_rules_from_boston()
+    at.number_input(key=f"setting-merge.suggestion_min_disagreements-{rules.fingerprint}").set_value(3).run()
+    assert any("Disagreements a source needs before its value is suggested: 2 → 3" in m.value for m in at.markdown)
+    next(b for b in at.button if b.label.startswith("Preview on the last import")).click().run()
+    assert not at.exception and any(len(d.value) == 4 for d in at.dataframe)
+    save = next(b for b in at.button if b.label == "Put these rules in force")
+    assert save.disabled                                                      # no reason given yet
+    at.text_input(key=f"rules-note-{rules.fingerprint}").input("Need more history before suggesting").run()
+    next(b for b in at.button if b.label == "Put these rules in force").click().run()
+    assert not at.exception and "The new rules are in force" in at.success[0].value
+    active = unseen.active_rules(rules)
+    assert active.raw["merge"]["suggestion_min_disagreements"] == 3
+    assert unseen.rule_history()[0]["activated_by"] == "user:Manmeet"
+
+
+def test_a_bad_spelling_list_explains_the_problem(unseen, rules):
+    at = open_rules_from_boston()
+    area = at.text_area(key=f"vocab-cities-{rules.fingerprint}")
+    area.input(area.value + "\nKeller: kc").run()
+    assert "'kc' is listed for both" in at.error[0].value
+
+
+def test_rules_page_shows_year_built_as_a_year(unseen, rules):
+    at = open_rules_from_boston()
+    latest = at.number_input(key=f"year-max-{rules.fingerprint}")
+    assert latest.value == date.today().year + 1
+    latest.set_value(date.today().year + 4).run()
+    assert any(f"Year built, latest year: {date.today().year + 1} → {date.today().year + 4}" in m.value
+               for m in at.markdown)
+
+
+def test_rules_page_works_with_rules_saved_by_an_earlier_version(unseen, rules):
+    import copy
+    from propclean.rules import Rules
+    older = copy.deepcopy(rules.raw)
+    del older["report"]
+    unseen.save_rules(Rules.from_dict(older), actor="user:Manmeet", note="saved earlier", previous=rules)
+    at = open_rules_from_boston()
+    assert not at.exception
+    assert at.number_input(key=f"setting-report.min_rows_to_compare-{Rules.from_dict(older).fingerprint}").value == 5

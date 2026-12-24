@@ -29,13 +29,15 @@ def headline(summary: dict) -> str:
     sources = len(summary["sources"])
     duplicates = next((p["found"] for p in upgrade(summary)["problems"] if p["problem"] == "Duplicate records"), 0)
     parts = [f"{_n(rows, 'row')} arrived from {_n(sources, 'source')} and became {_n(props, 'property', 'properties')}"
-             + (f"; {duplicates:,} rows were duplicates of others." if duplicates else ".")]
+             + ("; 1 row was a duplicate of another." if duplicates == 1 else
+                f"; {duplicates:,} rows were duplicates of others." if duplicates else ".")]
     if summary["records_rejected"]:
         parts.append(f"{_n(summary['records_rejected'], 'row')} couldn't be matched to a house and "
                      f"{'was' if summary['records_rejected'] == 1 else 'were'} rejected.")
     needs = props - summary["properties_ready"]
     if needs:
-        parts.append(f"{summary['properties_ready']:,} are ready to use; "
+        ready = summary["properties_ready"]
+        parts.append(f"{ready:,} {'is' if ready == 1 else 'are'} ready to use; "
                      f"{_n(needs, 'property', 'properties')} need a decision.")
     elif props:
         parts.append("All of them are ready to use.")
@@ -52,29 +54,41 @@ def fixes_table(summary: dict) -> list[dict]:
 FIXES_TABLE_NOTE = (
     "Fixed automatically: corrected, or replaced with a good value from another source. "
     "Left empty or flagged: unusable or missing, with nothing to decide (such as a missing bed count). "
-    "Needs a person: review items this import opened, one per property and field.")
+    "Needs a person: review items this import opened, one per property and field. Found counts rows, so when "
+    "several rows of one house raise the same question, Found is larger than the other three columns together.")
 
 
-def quality(current: dict, imports: list[dict]) -> dict:
+def quality(current: dict, imports: list[dict], minimum: int = 5) -> dict:
     """The one number to track: % of rows usable as sent, compared with the
-    previous regular import. Reference imports are shown but not compared."""
-    value = current["summary"]["arrival_quality"]
-    previous = next((imp for imp in imports
-                     if imp["kind"] == "regular" and imp["status"] == "applied" and imp["id"] < current["id"]),
-                    None)
-    out = {"value": value, "previous": None, "delta": None}
-    if current["kind"] == "regular" and previous is not None:
+    most recent earlier regular import that had at least `minimum` rows.
+    Reference imports and small files are shown but not compared."""
+    value, rows = current["summary"]["arrival_quality"], current["summary"]["records_in"]
+    out = {"value": value, "previous": None, "delta": None, "note": None}
+    if current["kind"] != "regular":
+        out["note"] = "Reference data isn't compared with other imports."
+        return out
+    if rows < minimum:
+        out["note"] = f"Too few rows to compare ({_n(rows, 'row')}; needs {minimum})."
+        return out
+    previous = next((imp for imp in imports if _comparable(imp, current)
+                     and imp["summary"]["records_in"] >= minimum), None)
+    if previous is not None:
         out["previous"] = previous["summary"]["arrival_quality"]
         out["delta"] = round(value - out["previous"], 1)
     return out
 
 
-def quality_history(imports: list[dict], tz: str = "UTC") -> list[dict]:
-    """Points for the trend chart, oldest first, regular imports only."""
-    return [{"Imported": local_time(imp["imported_at"], tz).replace(tzinfo=None),
-             "Usable as sent (%)": imp["summary"]["arrival_quality"]}
-            for imp in sorted(imports, key=lambda i: i["id"])
-            if imp["kind"] == "regular" and imp["status"] == "applied"]
+def quality_history(imports: list[dict], tz: str = "UTC", minimum: int = 5) -> list[dict]:
+    """One point per regular import with enough rows, oldest first, labelled
+    with its number and date (not its time, so imports spread over a night
+    don't read as a gradual trend)."""
+    points = []
+    for imp in sorted(imports, key=lambda i: i["id"]):
+        if imp["kind"] == "regular" and imp["status"] == "applied" and imp["summary"]["records_in"] >= minimum:
+            when = local_time(imp["imported_at"], tz)
+            points.append({"import": f"#{imp['id']} {when:%b} {when.day}", "quality": imp["summary"]["arrival_quality"],
+                           "file": imp["filename"], "rows": imp["summary"]["records_in"]})
+    return points
 
 
 def date_notes(summary: dict) -> list[str]:
@@ -93,25 +107,42 @@ def date_notes(summary: dict) -> list[str]:
     return notes
 
 
-def source_trends(current: dict, earlier: list[dict]) -> list[dict]:
+def min_rows(rules) -> int:
+    return ((rules.raw.get("report") or {}).get("min_rows_to_compare", 5)) if rules is not None else 5
+
+
+def _comparable(imp: dict, current: dict) -> bool:
+    return imp["kind"] == "regular" and imp["status"] == "applied" and imp["id"] < current["id"]
+
+
+def source_trends(current: dict, earlier: list[dict], minimum: int = 5) -> list[dict]:
     """Each source's arrival quality in this import, compared with its most
-    recent earlier regular import. `earlier` is newest first."""
+    recent earlier regular import. A source is only compared when it sent at
+    least `minimum` rows, both now and in the import it's compared with.
+    `earlier` is newest first."""
     rows = []
     for name, s in current["summary"]["sources"].items():
-        previous = next((imp["summary"]["sources"][name] for imp in earlier
-                         if imp["kind"] == "regular" and imp["status"] == "applied"
-                         and imp["id"] < current["id"] and name in imp["summary"]["sources"]), None)
-        now = s["arrival_quality"]
-        if previous is None:
-            trend = "First import from this source"
+        n, now = s["records"], s["arrival_quality"]
+        enough_now = n >= minimum
+        history = [imp["summary"]["sources"][name] for imp in earlier
+                   if _comparable(imp, current) and name in imp["summary"]["sources"]]
+        previous = next((h for h in history if h["records"] >= minimum), None)
+        if not enough_now:
+            trend = f"Too few rows to compare ({_n(n, 'row')}; needs {minimum})"
+        elif previous is None:
+            trend = ("First import from this source" if not history else
+                     f"No earlier import with at least {minimum} rows from this source")
         else:
             delta = round(now - previous["arrival_quality"], 1)
             trend = ("No change" if abs(delta) < 0.5 else
                      f"{'Better' if delta > 0 else 'Worse'} by {abs(delta):g} points (was {previous['arrival_quality']:g}%)")
-        top = ", ".join(f"{_rule_label(rule)} ({n})" for rule, n in list(s["problems"].items())[:3])
-        rows.append({"Source": name, "Rows": s["records"], "Usable as sent": f"{now:g}%",
-                     "Compared with last time": trend, "Main problems": top or "None"})
-    return sorted(rows, key=lambda r: float(r["Usable as sent"].rstrip("%")))
+        top = ", ".join(f"{_rule_label(rule)} ({k})" for rule, k in list(s["problems"].items())[:3])
+        rows.append({"Source": name, "Rows": n, "Usable as sent": f"{now:g}%",
+                     "Compared with last time": trend, "Main problems": top or "None", "_enough": enough_now})
+    rows.sort(key=lambda r: (not r["_enough"], float(r["Usable as sent"].rstrip("%"))))   # worst first, tiny last
+    for r in rows:
+        del r["_enough"]
+    return rows
 
 
 RULE_LABELS = {

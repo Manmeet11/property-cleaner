@@ -1,0 +1,11 @@
+Street Address,Town,ST,Postal Code,Asking Price,ARV,Bedrooms,Bathrooms,Square Feet,Built,Prop Type,Listing Status,Data Source,List Date,Notes
+14 Beacon St,Boston,MA,2108,"$1,250,000","$1,400,000",3,2,1850,1890,Condo,Active,County Records,2026-11-02,leading zero lost
+14 BEACON STREET,boston,ma,02108,1250000,1400000,3,2,1850,1890,condominium,Active,Partner Feed,2026-11-05,same house as row 1
+220 Broad St,Newark,NJ,7102,289000,380000,2,1,1100,1925,Single Family,For Sale,Legacy System,03-04-2026,leading zero lost; date could be either
+1 Hudson Pl,Hoboken,NJ,07030,650000,700000,2,2,1200,2001,Townhome,Active,Legacy System,05-06-2026,date could be either
+4410 East Camelback Road,PHOENIX,AZ,85018,$950,520000,3,2,1900,1998,SFR,Active,Agent Spreadsheet,2026-10-14,price typo
+77 W Roosevelt St,Phoenix,AZ,85003,25000,300000,2,1,1500,1950,Single Family,Under Contract,Manual Entry,2026-09-30,price too low for this house
+1800 Larimer St Apt 12b,Denver,CO,80202,415000,450000,1,1,780,2008,Condo,Active,Zillow Export,2026-12-01,new source
+2765 WALNUT DRIVE,dallas,Texas,75236,162000,,4,1.5,2035,1965,Single Family,Active,agent listing,2026-12-10,already approved at $147000
+2658 Juniper Ct,Ft. Worth,TX,76148,159000,,2,2.5,1723,1988,Single Family,Active,Manual Entry,2026-12-12,digits swapped of 2685 Juniper Ct
+,Denver,CO,80205,300000,,2,1,900,1960,Single Family,Active,Manual Entry,2026-12-15,no address

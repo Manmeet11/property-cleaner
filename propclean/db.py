@@ -5,7 +5,7 @@ columns become JSONB on Postgres. Run `python -m propclean.db init` once to
 create the tables; it's safe to run again.
 
 What is never changed after it's written:
-  imports, records, audit_events, rule_versions
+  imports, records, audit_events, rule_versions, rule_activations
 What changes, always with an audit event:
   properties, review_items, decisions, key_links, distinct_pairs
 """
@@ -38,6 +38,15 @@ rule_versions = Table(
     Column("rules", Json, nullable=False),
     _ts("created_at", nullable=False),
     Column("created_by", String(200), nullable=False),
+)
+
+rule_activations = Table(                              # which rules are in force, and since when
+    "rule_activations", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("fingerprint", String(32), ForeignKey("rule_versions.fingerprint"), nullable=False),
+    _ts("activated_at", nullable=False),
+    Column("activated_by", String(200), nullable=False),
+    Column("note", Text, nullable=False),
 )
 
 imports = Table(

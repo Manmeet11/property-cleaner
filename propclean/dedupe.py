@@ -16,7 +16,7 @@ from difflib import SequenceMatcher
 from typing import Any, Iterable
 
 from .normalize import Issue, NormalizedRecord, STREET_SUFFIXES
-from .validate import LABELS, fmt
+from .validate import LABELS, field_noun, fmt
 from .rules import Rules
 
 NOT_MERGED = {"record_id", "id", "source"}
@@ -109,7 +109,7 @@ def merge_property(key: str, records: list[NormalizedRecord], rules: Rules, *,
                 chosen, chosen_sources = pick[0], [pick[1]]
                 if len({s[0] for s in supplied}) > 1:
                     issues.append(Issue(f, f"merge.{policy}", "fixed", None, _show(f, chosen),
-                                        f"Sources gave different {_label(f).lower()}s; used the {policy} "
+                                        f"Sources gave different {field_noun(f)}s; used the {policy} "
                                         f"({_show(f, chosen)}, from {pick[1]}).",
                                         detail={"values": [[_show(f, v), s, rid] for v, s, rid in supplied]}))
             else:
@@ -132,7 +132,7 @@ def merge_property(key: str, records: list[NormalizedRecord], rules: Rules, *,
                                for v in tied]
                     issues.append(Issue(
                         f, "merge.conflict", "flagged", None, None,
-                        f"Sources are split on {_label(f).lower()}: "
+                        f"Sources are split on {field_noun(f)}: "
                         + " vs ".join(f"{o['value']} ({', '.join(o['sources'])})" for o in options)
                         + ". Left empty until someone decides.",
                         review=True, detail={"options": options}))
@@ -143,8 +143,19 @@ def merge_property(key: str, records: list[NormalizedRecord], rules: Rules, *,
                                     f"{', '.join(missing_from)} had no usable value.",
                                     detail={"missing_from": missing_from}))
 
-        # Earlier approved values win over this import.
+        # Earlier approved values win over this import, except for fields with an
+        # earliest/latest policy: there the policy decides across imports too.
         old = existing.get(f)
+        policy = policies.get(f, default_policy)
+        if old is not None and chosen is not None and policy in ("earliest", "latest"):
+            pick = (min if policy == "earliest" else max)(old, chosen)
+            if pick != old:
+                issues.append(Issue(f, f"merge.{policy}", "fixed", _show(f, old), _show(f, pick),
+                                    f"This import has an {policy} {field_noun(f)} ({_show(f, pick)}, "
+                                    f"from {', '.join(chosen_sources)}); replaced {_show(f, old)}."))
+            else:
+                chosen_sources = ["approved"]
+            chosen, old = pick, None
         if old is not None:
             if chosen is not None and chosen != old:
                 issues.append(Issue(f, "merge.proposed_change", "flagged", _show(f, old), _show(f, chosen),
@@ -182,6 +193,10 @@ def merge_property(key: str, records: list[NormalizedRecord], rules: Rules, *,
                 continue
             v = values[i.field]
             still_open = v is None if i.action == "cleared" else (i.action == "flagged" and i.after == v)
+            already = next((x for x in issues if x.field == i.field and x.rule == i.rule and x.review), None)
+            if still_open and already is not None:
+                already.detail.setdefault("record_ids", [already.detail.get("record_id")]).append(_rid(r))
+                continue                       # one question per field, even if several records raise it
             if still_open:
                 issues.append(Issue(i.field, i.rule, i.action, i.before, i.after, i.reason, True,
                                     {**i.detail, "record_id": _rid(r)}))
@@ -193,7 +208,7 @@ def merge_property(key: str, records: list[NormalizedRecord], rules: Rules, *,
             # If a value arrived but was cleared (a $12 price), say so: that's the cause.
             cause = next((i for r in records for i in r.issues if i.field == f and i.action == "cleared"), None)
             issues.append(Issue(f, "merge.missing", "flagged", None, None,
-                                f"No source has a usable {_label(f).lower()}"
+                                f"No source has a usable {field_noun(f)}"
                                 + (f" ({cause.reason.rstrip('.')})" if cause else "") + ". "
                                 + ("It's needed before this property is ready; please fill it in."
                                    if needed else "A person can fill it in."),

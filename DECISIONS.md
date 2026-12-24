@@ -209,14 +209,21 @@ Supporting counts on the import screen, for each problem type: **found**, **fixe
 
 A source whose arrival quality drops is the one to push back on.
 
+**Too few rows to compare.** A score from a handful of rows says little: one bad row from a source that usually sends 31 reads as "0%, worse by 74 points." So a source, or a whole file, with fewer than 5 rows (`report.min_rows_to_compare`, editable on the Rules page) shows its score but says "Too few rows to compare" instead of a change. It is listed after the sources that can be compared, and is compared only against earlier imports where it also had at least 5 rows. Small imports are left out of the trend chart.
+
+**The trend chart has one point per import,** labelled with the import number and date ("#2 Dec 24"), on a fixed 0–100% scale. The first version plotted by time of day, so two imports a few hours apart read as quality falling steadily overnight.
+
 ## 9. Rules people can change
 
-- `rules.yaml` holds the defaults: column header spellings, vocabularies, date setting, validation thresholds, merge policies per field, and how much track record a source needs before its value is suggested.
-- **Planned, after the required features work:** a Rules page in the app. First a read-only view of the current rules, then editing of thresholds and city aliases. Edits will be saved to the database, checked before saving (one spelling mapped to two cities is already refused by `Rules.from_dict`), and audited.
-- Each import records the rules fingerprint it used, so last week's flags stay explainable after a threshold changes.
-- Planned: preview a rule change against the last import ("this would flag 14 more records") before saving.
-
-**Times and "today":** times are stored in UTC and shown in the viewer's browser timezone. "Today" (used to spot listing dates in the future) is the viewer's date, not the server's. A server running on UTC is already on tomorrow's date from late afternoon onward in US time zones.
+- `rules.yaml` holds the defaults: column header spellings, vocabularies, date settings, validation limits, merge policies per field, and how much track record a source needs before its value is suggested.
+- **The Rules page** edits all of these except the merge policies and required fields, in plain language: limits per field, checks between numbers, spellings (one line per standard name: `Fort Worth: ft worth, ft. worth`), and other settings, each explained.
+- **Nothing changes until someone puts the new rules in force, with a reason.** Before that, the page lists every change in words ("Price per sqft, highest allowed: 600 → 1000") and can preview it: the last import's rows are re-run as a fresh import under the current and the proposed rules, showing review items, ready count and quality score side by side, and which questions would appear or go away.
+- **Numbers are shown in their units.** Each table column has one number format, so limits are grouped by unit: prices and estimates in dollars and sizes in sqft (both with thousands separators), counts plain. Year built is shown and entered as real years (earliest 1700, latest 2027). The latest year is still saved as "years after the current year," so it moves with the calendar. Checks against ARV are shown as percentages (price 40%–120% of ARV) rather than 0.4–1.2, here and in review reasons.
+- Edits are checked before they can be saved: lowest above highest, non-numbers, negative values, one spelling listed for two names, removing the definition of a required column. Each comes with a message.
+- **Rules saved by an earlier version** may lack settings added since (such as "too few rows to compare"). Those settings show, and work with, their defaults from `rules.yaml`; saving adds them.
+- **Every version is kept** (`rule_versions`), with each time a version was put in force (`rule_activations`: who, when, why). Any earlier version, or the defaults, can be restored; restoring is itself recorded. Each import records the version it ran under.
+- **Changes apply to imports from then on.** Already-imported data isn't re-processed, so a past report stays exactly as it was.
+- Review items caused by a limit (impossible values, numbers that don't add up, unusual for history) link to the Rules page, because "this is normal for this market" is a rules question, not a one-off decision.
 
 ## 10. Who did it
 
@@ -264,6 +271,18 @@ People enter their name in the sidebar; it is recorded with every import and dec
 - **`tzdata` is a requirement.** Without a system timezone database, Python's timezone lookup fails and times silently fall back to UTC. That was tested by hiding the database, and it reproduced the "Dec 24" bug. The package supplies the data either way.
 - **Access:** there's no login, so anyone who can open the app can import and decide. Restricting viewers (a private app with invited emails) is the deployment-time control; real sign-in is the first thing to add for wider use.
 
+## Testing on unseen data
+
+`data/test-unseen.csv` (expected outcomes in README.md, checked by `tests/test_unseen_file.py`) found five problems the sample never triggered, all fixed:
+
+1. **Duplicate questions.** Two records of one house each carried the same open flag, giving the queue two items for one question. Now one item per property, field and problem, listing every record that raised it.
+2. **Earliest-date policy across imports.** Within an import the earliest listing date was used, but across imports any different date became a proposed change. The field's policy now applies across imports too, so a later date is ignored and an earlier one replaces the old date; both are logged, with no question.
+3. **Ready count.** The report counted a house in a possible-duplicate pair as ready, although the queue held it. Now it isn't.
+4. **Wording.** "1 rows were duplicates" and "1 are ready" are now grammatical.
+5. **Reasons with numbers.** "A check that failed (price_per_sqft)" became "Price per sqft is $676, outside the expected $30–$600, and it isn't clear whether the price or square footage is wrong."
+
+It also showed a limit of rules learned from one dataset: the price-per-sqft maximum ($600, set with margin from the sample's $49–$324) flags ordinary Boston condo prices. That is left as the default on purpose. It is the Rules page's job: a person who knows the market raises it, with a reason, and the preview shows the effect first.
+
 ## Build plan
 
 1. **Validation, merge and near-miss detection** (done; 204 tests). The merged values of all 30 reference houses match the clean file exactly, except P030's price, which is left for review.
@@ -272,7 +291,8 @@ People enter their name in the sidebar; it is recorded with every import and dec
 4. **Review queue** (done; 290 tests, the storage and review ones also on Postgres 16): one item at a time with approve, reject and edit; a side-by-side view for possible duplicates; a Properties page with each house's values, raw records and full history. See section 11.
 5. ~~Export~~ (done in step 3).
 6. **Deploy** (ready): README with run, test and deploy steps; runtime and dev requirements split; a clean install passes all 299 tests.
-7. **Stretch:** Rules page, import rollback button, a trend chart per source (the overall trend and each source's change since its last import are done).
+7. **Rules page** (done; 347 tests, 69 of them on Postgres too). See section 9.
+8. **Stretch:** import rollback button, a trend chart per source (the overall trend and each source's change since its last import are done).
 
 ## Not doing (yet)
 

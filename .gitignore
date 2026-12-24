@@ -1,7 +1,10 @@
+# Connection strings and secrets
+.env
+.streamlit/secrets.toml
+# Python
 .venv/
 __pycache__/
 .pytest_cache/
-.env
-.streamlit/secrets.toml
-.DS_Store
 *.db
+# Mac
+.DS_Store

@@ -18,7 +18,7 @@ from .normalize import (normalize_date, normalize_property_type, normalize_statu
                         NUMERIC_FIELDS)
 from .pipeline import _problem_type
 from .rules import Rules
-from .validate import LABELS, check_bounds, fmt
+from .validate import LABELS, check_bounds, fmt, lowered
 
 # Shown first: these change which house is which, or the price.
 PRIORITY = {"duplicate.possible": 0, "merge.conflict": 1, "merge.proposed_change": 1, "history.outlier": 2,
@@ -97,7 +97,7 @@ def suggest(item: dict, track: TrackRecord, rules: Rules) -> Suggestion:
     Every tied source needs enough history; otherwise no suggestion."""
     f = item["field"]
     minimum = (rules.raw.get("merge") or {}).get("suggestion_min_disagreements", 2)
-    noun = label(f).lower()
+    noun = lowered(label(f))
 
     def rate(source: str) -> float | None:
         matched, total = track.get(source, (0, 0))

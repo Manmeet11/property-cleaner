@@ -31,6 +31,16 @@ LABELS = {
 MONEY = {"list_price", "arv_estimate", "repair_estimate", "rent_estimate_monthly"}
 
 
+def lowered(text: str) -> str:
+    """A label for the middle of a sentence: 'Square footage' -> 'square footage',
+    but acronyms stay as they are: 'ARV' -> 'ARV'."""
+    return text if text.split(" ")[0].isupper() else text[:1].lower() + text[1:]
+
+
+def field_noun(field_name: str) -> str:
+    return lowered(LABELS.get(field_name, field_name.replace("_", " ")))
+
+
 NO_GROUPING = {"year_built", "zip", "id", "record_id"}
 
 
@@ -99,6 +109,17 @@ def check_bounds(values: dict, rules: Rules, today: date) -> tuple[dict, list[Is
 # ---------------------------------------------------------------------------
 
 
+RATIO_LABELS = {"price_to_arv": "price ÷ ARV", "price_per_sqft": "price per sqft",
+                "arv_per_sqft": "ARV per sqft", "rent_to_arv": "monthly rent ÷ ARV"}
+
+
+def _ratio_text(name: str, c: dict) -> str:
+    money = c["denominator"] == "sqft"
+    show = (lambda x: f"${x:,.0f}") if money else (lambda x: f"{x * 100:.3g}%")
+    return (f"{RATIO_LABELS.get(name, name)} is {show(c['value'])}, outside the expected "
+            f"{show(c['min'])}–{show(c['max'])}")
+
+
 def check_ratios(values: dict, rules: Rules) -> tuple[dict, list[Issue]]:
     """Compute every ratio whose two fields are present, then work out which
     field is wrong.
@@ -139,18 +160,20 @@ def check_ratios(values: dict, rules: Rules) -> tuple[dict, list[Issue]]:
         f = culprits[0]
         x = values[f]
         values[f] = None
-        others = ", ".join(sorted(n for n, c in computed.items() if c["ok"]))
+        failed = "; ".join(_ratio_text(n, computed[n]) for n in failing)
+        others = ", ".join(RATIO_LABELS.get(n, n) for n in sorted(n for n, c in computed.items() if c["ok"]))
         return values, [Issue(
             f, "ratio.culprit", "cleared", x, None,
-            f"{LABELS.get(f, f)} {fmt(f, x)} is the only number involved in every failed check, "
-            f"and the checks without it pass ({others}). Cleared; a reviewer can restore it.",
+            f"{LABELS.get(f, f)} {fmt(f, x)} doesn't fit the other numbers: {failed}. It's the only number "
+            f"in every failed check, and the checks without it pass ({others}). Cleared; a reviewer can restore it.",
             review=True, detail={"ratios": detail})]
 
-    names = ", ".join(failing)
+    failed = "; ".join(_ratio_text(n, computed[n]) for n in failing)
+    suspects = " or ".join(field_noun(x) for x in sorted(involved))
     return values, [Issue(
         f, "ratio.unresolved", "flagged", values[f], values[f],
-        f"{LABELS.get(f, f)} is part of a check that failed ({names}), and it isn't clear which "
-        "number is wrong. Kept for a reviewer to decide.",
+        f"{failed[:1].upper() + failed[1:]}, and it isn't clear whether the {suspects} is wrong. "
+        f"Kept {field_noun(f)} {fmt(f, values[f])} for a reviewer to decide.",
         review=True, detail={"ratios": detail}) for f in sorted(involved)]
 
 

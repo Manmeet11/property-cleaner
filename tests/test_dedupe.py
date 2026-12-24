@@ -68,12 +68,12 @@ def test_majority_wins_and_overruled_source_is_named():
     assert not prop.needs_review
 
 
-def test_tie_goes_to_review_with_options_and_a_suggestion():
+def test_tie_goes_to_review_with_both_options():
     prop = merge([rec("R1", "Legacy System", list_price="322000"), rec("R2", "County Records", list_price="341000")])
     assert prop.values["list_price"] is None and prop.needs_review
     issue = next(i for i in prop.issues if i.rule == "merge.conflict")
     assert {o["value"] for o in issue.detail["options"]} == {"$322,000", "$341,000"}
-    assert "suggestion" not in issue.detail                  # suggestions now come from track record, not a fixed order
+    assert "suggestion" not in issue.detail       # suggestions come from track records, at review time
     assert not is_ready(prop, RULES)
 
 
@@ -197,3 +197,15 @@ def test_different_city_is_not_suggested():
 def test_pair_marked_different_is_not_asked_again():
     a, b = prop("3954 Magnolia St"), prop("3945 Magnolia St")
     assert find_possible_duplicates([a, b], known_distinct={frozenset((a.key, b.key))}) == []
+
+
+def test_neighbours_with_different_buildings_are_not_suggested():
+    a = prop("3954 Magnolia St", sqft=1800, year_built=1990)
+    b = prop("3956 Magnolia St", sqft=2400, year_built=1990)
+    assert find_possible_duplicates([a, b]) == []
+
+
+def test_unknown_or_matching_buildings_are_still_suggested():
+    a = prop("3954 Magnolia St", sqft=1800, beds=3)
+    b = prop("3945 Magnolia St", sqft=1800)                 # beds unknown on one side: no contradiction
+    assert len(find_possible_duplicates([a, b])) == 1
