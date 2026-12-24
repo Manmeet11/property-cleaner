@@ -2,7 +2,7 @@
 
 Takes messy property listings from several sources and produces data people can trust. Every row is cleaned by rules that are written down; duplicates become one property; anything a machine shouldn't decide goes to a review queue; and every change can be traced: who or what made it, from what, to what, and why.
 
-**Live app:** `https://<your-subdomain>.streamlit.app` (replace after deploying)
+**Live app:** `https://property-cleaner-manmeet.streamlit.app/` (replace after deploying)
 
 **Why it works the way it does:** [DECISIONS.md](DECISIONS.md). Every rule, threshold and trade-off, with the evidence from the sample data behind it.
 
