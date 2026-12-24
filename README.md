@@ -2,9 +2,9 @@
 
 Takes messy property listings from several sources and produces data people can trust. Every row is cleaned by rules that are written down; duplicates become one property; anything a machine shouldn't decide goes to a review queue; and every change can be traced: who or what made it, from what, to what, and why.
 
-**Live app:** `https://property-cleaner-manmeet.streamlit.app/` (replace after deploying)
+**Live app:** https://property-cleaner-manmeet.streamlit.app/
 
-**Why it works the way it does:** [DECISIONS.md](DECISIONS.md). Every rule, threshold and trade-off, with the evidence from the sample data behind it.
+**Why it works the way it does:** [DECISION-LOG.md](DECISION-LOG.md) is the one-page summary. [DECISIONS.md](DECISIONS.md) has every rule, threshold and trade-off in detail, with the evidence from the sample data behind it.
 
 ## What a manager sees
 
@@ -118,7 +118,8 @@ Community Cloud hosts apps in the US, so a US region for the Neon project keeps 
 ```
 app.py                  the Streamlit app: Imports, Review queue, Properties, Export
 rules.yaml              thresholds, spellings and policies, editable without touching code
-DECISIONS.md            what the system does and why
+DECISION-LOG.md         the key decisions on one page
+DECISIONS.md            what the system does and why, in detail
 propclean/
   schema.py             reading CSVs, mapping column headers
   normalize.py          standardizing values: cities, addresses, ZIPs, numbers, dates

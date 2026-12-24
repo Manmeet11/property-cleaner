@@ -41,6 +41,8 @@ Two houses in the same city, state and unit become a **possible duplicate** revi
 
 …unless the buildings contradict it. If both houses have a known sqft, year built, beds, baths or lot size and any of them differ, they're neighbours, not a typo, and the pair isn't suggested. A mistyped address on the same house still has the same building. This rule was added when testing showed that 1 Elm St and 2 Elm St (one digit apart) would otherwise be suggested. Houses with no building details at all are still asked about, because nothing rules them out.
 
+**Trade-off:** if a real duplicate also has a typo in its building details (sqft 2630 vs 2360), the pair isn't suggested and the two records stay separate houses. I accepted this to keep the queue from filling with neighbours; a person can still spot it on the Properties page.
+
 The review shows the two side by side, with ZIP, beds, baths, sqft, year built and type marked as matching or not, as evidence for the reviewer. "Same house" links the two keys, and the records merge from then on. "Different houses" is remembered, so the next import doesn't ask again.
 
 The sample has no near misses, so this is covered by tests with made-up pairs. Detection is built (`dedupe.find_possible_duplicates`); the links and the "different houses" memory are stored in step 2, and the side-by-side view is built in step 4.
@@ -296,7 +298,7 @@ It also showed a limit of rules learned from one dataset: the price-per-sqft max
 
 ## Not doing (yet)
 
-- AI-assisted near-duplicate matching. The rule-based candidates in section 1 come first.
+- AI-assisted near-duplicate matching. Rule-based matching gives a clear reason for every suggestion ("house numbers differ by one digit"), always gives the same answer for the same input, and is fully tested, which matters because every change must be explainable. Trade-off: it misses duplicates whose addresses are written very differently, like "MLK Blvd" vs "Martin Luther King Jr Blvd". AI could suggest those harder cases later, with a person still confirming.
 - Auto-accepting price updates across imports.
 - A full ZIP reference list (section 3).
 - Two-digit years and spreadsheet serial-number dates (they are flagged).
