@@ -547,6 +547,7 @@ class NormalizedRecord:
     values: dict[str, Any]
     issues: list[Issue]
     match_key: str | None
+    rejected: str | None = None     # set by validation when the house can't be identified
 
     def issues_for(self, field_name: str) -> list[Issue]:
         return [i for i in self.issues if i.field == field_name]

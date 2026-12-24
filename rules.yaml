@@ -123,5 +123,20 @@ validation:
 # Merging duplicates. See DECISIONS.md, "When sources disagree".
 # ---------------------------------------------------------------------------
 merge:
-  # Only shown to a reviewer as a suggestion when sources are tied.
-  tie_break_suggestion: [County Records, Partner Feed, Legacy System, Agent Spreadsheet, Manual Entry]
+  # How each field is chosen when duplicates disagree.
+  #   consensus: the value most sources agree on; a tie goes to review
+  #   earliest / latest: the earliest or latest value (for dates)
+  default_policy: consensus
+  field_policies:
+    listed_date: earliest   # each source records when *it* saw the listing
+
+  # When sources are tied, the reviewer is shown a suggestion only if every
+  # tied source has disagreed on this field at least this many times before,
+  # and one of them matched the final value more often. No fixed source order:
+  # trust is earned per field (see DECISIONS.md).
+  suggestion_min_disagreements: 2
+
+  # A property missing any of these is not "ready" (see the ready rate).
+  critical_fields: [address, city, state, zip, list_price]
+  # Missing values here are flagged so they can be filled in.
+  completeness_fields: [zip, beds, baths, sqft, list_price]

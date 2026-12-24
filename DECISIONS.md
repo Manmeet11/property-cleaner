@@ -33,11 +33,17 @@ The thresholds and vocabularies live in `rules.yaml`, not in code, so changing t
 
 **Near misses** (3954 vs 3945 Magnolia St, Magnolia vs Magnolai) are never merged automatically. Neighbouring numbers on one street are normal: 33 of the 69 streets in the sample have more than one house.
 
-- Records on the same street and city whose house numbers differ by one digit or a swap, or whose street names are a close fuzzy match, become a **possible duplicate** review item, with a side-by-side view.
-- "Same house" links the records with an audit entry.
-- "Different houses" is remembered, so the next import doesn't ask again.
+Two houses in the same city, state and unit become a **possible duplicate** review item when:
 
-The sample has no near misses, so this is covered by tests with made-up pairs.
+- they're on the same street and their house numbers are one edit apart (changed, added, dropped or swapped digit), or
+- they have the same house number and street names that are nearly identical (similarity ≥ 0.85), or
+- they have the same number and street name with a different street type (`Main St` vs `Main Ave`).
+
+…unless the buildings contradict it. If both houses have a known sqft, year built, beds, baths or lot size and any of them differ, they're neighbours, not a typo, and the pair isn't suggested. A mistyped address on the same house still has the same building. This rule was added when testing showed that 1 Elm St and 2 Elm St (one digit apart) would otherwise be suggested. Houses with no building details at all are still asked about, because nothing rules them out.
+
+The review shows the two side by side, with ZIP, beds, baths, sqft, year built and type marked as matching or not, as evidence for the reviewer. "Same house" links the two keys, and the records merge from then on. "Different houses" is remembered, so the next import doesn't ask again.
+
+The sample has no near misses, so this is covered by tests with made-up pairs. Detection is built (`dedupe.find_possible_duplicates`); the links and the "different houses" memory are stored in step 2, and the side-by-side view is built in step 4.
 
 ## 2. Fix, flag or reject
 
@@ -56,7 +62,8 @@ The sample has no near misses, so this is covered by tests with made-up pairs.
 | Date in any supported format | fixed | Standardized to YYYY-MM-DD. |
 | Ambiguous date with unanimous evidence | fixed | See section 4. The reason names the evidence. |
 | Ambiguous date without evidence | cleared, review | Both readings are shown. |
-| Missing beds, baths, sqft or ZIP | filled from a duplicate, else flagged | Counts against completeness; a person can fill it by editing. |
+| Missing critical field (address, city, state, ZIP, price) | filled from a duplicate, else review | The property isn't usable until someone supplies it. |
+| Missing beds, baths or sqft | filled from a duplicate, else flagged | Counts against completeness; a person can fill it by editing. |
 | Impossible number (`$12`, `9999999`, 120 sqft) | cleared, flagged | See section 5. |
 | Implausible number | flagged, review | See section 5. |
 | No usable address, city or state | **record rejected** | We can't tell which house it is. |
@@ -116,14 +123,23 @@ Three layers, cheapest first. All thresholds are in `rules.yaml`.
 
 A ratio is only computed when both fields passed layer 1, so a sqft typo can't make a good price look bad. One wrong field breaks every ratio it's part of while the others stay normal, so:
 
-- **All of a field's ratios fail and some other ratio passes:** that field is the culprit. Clear it and flag it.
-- **Failures with no single culprit:** flag every field involved, keep the values, and send them to review.
+- **Exactly one field appears in every failing ratio and in no passing ratio:** that field is the culprit. It alone explains all the failures and agrees with nothing. Clear it and send it to review, so a person can restore it.
+- **Otherwise:** flag every field in a failing ratio, keep the values, and send them to review.
+
+Example: a typo in ARV fails price ÷ ARV, ARV ÷ sqft and rent ÷ ARV, while price ÷ sqft passes. ARV is in all three failures and in no passing check, so ARV is blamed. Rent is in only one failure, so it isn't. (An earlier version blamed any field that passed nothing, which wrongly made rent a suspect because rent is checked only against ARV.)
 
 This answers "what if ARV is the typo": ARV is checked against sqft and rent, not just price. The price ÷ sqft band is wide, so it only catches large errors. When the evidence is weak, the system asks rather than guesses.
 
 **Layer 3: comparison with approved history.** Price per sqft is compared with the median of *approved* properties: robust z-score (median and MAD), city first, then state. A group needs at least 10 properties before the check switches on; with fewer it is skipped. The file being checked never sets its own baseline, because a feed that's wrong throughout looks normal compared to itself.
 
-**Seeding history:** `properties.csv` can be loaded as a **reference import** with source `Reference Set`. This is a separate action, not automatic, so a fresh system can be tested on unseen data. No synthetic records are generated. What the seed enables, at the 10-house minimum:
+Layer 3 runs **once per merged property, after merging**, not per record. Two reasons:
+
+- Run per record, it flagged a house once for every duplicate.
+- It would also question prices that are already approved.
+
+So it skips prices that match the approved value or were set by a reviewer. With the reference seed loaded, it flags three houses that share the reference set's priciest numbers ($324/sqft against a Texas-wide median of $92). Once the reference itself is loaded as approved data, the reference house among them is skipped and two remain.
+
+**Seeding history:** `properties.csv` can be loaded as a **reference import** (`kind = reference`; its own source names are kept). This is a separate action, not automatic, so a fresh system can be tested on unseen data. No synthetic records are generated. What the seed enables, at the 10-house minimum:
 
 | Level | Reference houses | Layer 3 with seed only |
 |---|---|---|
@@ -141,9 +157,23 @@ So with the seed loaded, Texas prices are checked against history from the first
 1. Drop values cleared by validation.
 2. If one value remains, or all remaining values agree, use it.
 3. If most sources agree, use the majority value. Log the overruled values and their sources.
-4. On a tie, open a review item. The source order in `rules.yaml` is shown as a suggestion only.
+4. On a tie, leave the field empty and open a review item, with a suggestion when the sources' track records support one (below).
 
-**Why not a fixed "county records wins" rule:** after removing invalid values, the sample has 3 real price conflicts. County Records is the odd one out in all three, and the reference set agrees with the other sources each time. A fixed county-wins rule would be wrong 3 times out of 3. Three cases is thin evidence, so we don't hard-code "distrust county" either. Agreement decides; ties go to a person. Once per-source quality scores exist, they can replace the static suggestion order.
+Dates are the exception: `listed_date` uses the **earliest** value, with the others logged. Each source records when *it* saw the listing, and in the sample the dates disagree in all 30 duplicate groups while every other field agrees. Treating that as a conflict would fill the review queue with 30 pointless items. The policy per field is set in `rules.yaml` (`merge.field_policies`).
+
+**Why not a fixed "county records wins" rule:** after removing invalid values, the sample has 3 real price conflicts. County Records is the odd one out in all three, and the reference set agrees with the other sources each time. A fixed county-wins rule would be wrong 3 times out of 3.
+
+**Which source wins a tie is earned, per field, from evidence.** For each field, a source's **track record** is how often its value matched the final value when sources disagreed:
+
+- A disagreement is a property whose records hold two or more different *usable* values (values cleared as invalid don't count; those already count against the source's arrival quality) and whose final value is settled, by majority or by a reviewer.
+- Each source counts once per property. Excluded properties don't count.
+- The record learns from reviewers: when someone settles a tie, the source they sided with gains a match.
+
+On the sample, for price: Legacy System matched 2 of 2, Partner Feed 2 of 2, Agent Spreadsheet 1 of 1, County Records 0 of 2. So for P030 (Legacy $322,000 vs County $341,000) the queue suggests $322,000, matching the reference file, and shows the record behind the suggestion. Sqft and ZIP have no record yet: their bad values were invalid, not disagreements.
+
+A suggestion is shown only when every tied source has at least 2 disagreements on that field (`merge.suggestion_min_disagreements` in `rules.yaml`) and one has the better record; otherwise the queue says why there's no suggestion. The suggestion is never applied automatically: a person confirms it.
+
+The first version used a fixed order with County Records first. It suggested $341,000 for P030, and testing the queue showed it wrong; it was removed.
 
 **Blanks** are filled from any duplicate that has the value, logged as fixed.
 
@@ -151,6 +181,7 @@ So with the seed loaded, Texas prices are checked against history from the first
 
 - An incoming value that differs becomes a **proposed change** in the review queue, showing old value, new value, source and import.
 - Filling an empty field is automatic and logged.
+- A tie in the new import doesn't erase an approved value either; the approved value stays and the split is logged. In the sample, loading the reference first settles P030's tie this way.
 
 This is deliberately conservative. Real prices do change, so a later rule could auto-accept small changes from a newer listing date.
 
@@ -159,29 +190,89 @@ This is deliberately conservative. Real prices do change, so a later rule could 
 - **Refuse bad files before writing anything:** unreadable files, duplicate headers, missing required columns, or two columns that mean the same field.
 - **Raw records are immutable.** Each import is stored as a unit, stamped with the rules version (`fingerprint`) it ran under.
 - **Golden values change only through the merge rules above**, and every change has an audit entry: what changed it (rule id or reviewer), from, to, why, and when.
-- **Rollback:** undoing an import removes its records and recomputes the affected properties from the remaining records and stored review decisions.
+- **Rollback (planned; the design is in place):** the merge is a pure function of the records, the approved values and the review decisions; the same inputs always give the same property (tested). Undoing an import therefore means replaying the remaining imports and decisions without it. Storage (step 2) keeps everything needed for that. The undo button is a stretch item, alongside the Rules page.
 
 ## 8. Data quality as numbers
 
-Two numbers per import, broken down by source and tracked week to week:
+**The one number to track week to week is arrival quality** ("rows usable as sent"). It's shown at the top of every import report, with the change since the previous regular import and a trend chart once there are two or more imports. It was chosen over the ready rate because it measures what the feeds send: it doesn't move when someone works through the review queue, so a rise or fall means the incoming data really changed. Reference imports are shown but not compared.
 
-- **Arrival quality** (holds the feed accountable): % of records that arrived with no issues of any kind. Auto-fixes count against it, because the source sent the data messy.
-- **Ready rate** (what we deliver): % of properties that need no human decision and have no cleared critical field. The critical fields are address, city, state, ZIP and price.
+Two numbers per import, broken down by source:
 
-Supporting counts on the import screen: issues by rule, before vs after, and review items opened vs closed. A source whose arrival quality drops is the one to push back on.
+- **Arrival quality** (holds the feed accountable): % of records that arrived usable as sent, with no field cleared or flagged. Safe formatting fixes (casing, `$`, date layout) do **not** count against a source. Counting them was the first plan, but nearly every record in the sample has one; most sources write their own name in lower case, for example. Every feed would score near 0%, hiding the real problems. On the sample, sources score 74–86%, and the per-source breakdown shows which problems each one sends.
+- **Ready rate** (what we deliver): % of properties with nothing left to decide. A missing critical field (address, city, state, ZIP, price) is itself a review item, so "ready" and "nothing in the review queue" mean the same thing. On the sample: 94 of 120 properties (78%). The 26 open items are 12 truncated ZIPs, 8 houses with no ZIP from any source, 5 with no usable price, and P030's price tie.
+
+Supporting counts on the import screen, for each problem type: **found**, **fixed automatically** (corrected, or replaced with a good value from another source), **left empty or flagged** (unusable or missing, with nothing to decide, like a missing bed count), and **needs a person** (open review items).
+
+- Each problem found is counted by what actually happened to it, so every row adds up: found = fixed + left + needs a person.
+- "Needs a person" totals exactly the review queue (26 on the sample), because each review item is counted once, under the problem that caused it. A $12 price that was cleared, leaving the house with no price, counts under "Impossible values", not "Missing values".
+- The first version calculated "fixed" as found minus open items, which wrongly called cleared values fixed, and mixed critical gaps (needs a decision) with minor ones (just gaps). It was replaced after review of the first screen.
+
+A source whose arrival quality drops is the one to push back on.
 
 ## 9. Rules people can change
 
-- `rules.yaml` holds the defaults: column header spellings, vocabularies, date setting, validation thresholds, merge suggestion order.
+- `rules.yaml` holds the defaults: column header spellings, vocabularies, date setting, validation thresholds, merge policies per field, and how much track record a source needs before its value is suggested.
 - **Planned, after the required features work:** a Rules page in the app. First a read-only view of the current rules, then editing of thresholds and city aliases. Edits will be saved to the database, checked before saving (one spelling mapped to two cities is already refused by `Rules.from_dict`), and audited.
 - Each import records the rules fingerprint it used, so last week's flags stay explainable after a threshold changes.
 - Planned: preview a rule change against the last import ("this would flag 14 more records") before saving.
 
-## 10. Storage and deployment
+**Times and "today":** times are stored in UTC and shown in the viewer's browser timezone. "Today" (used to spot listing dates in the future) is the viewer's date, not the server's. A server running on UTC is already on tomorrow's date from late afternoon onward in US time zones.
+
+## 10. Who did it
+
+People enter their name in the sidebar; it is recorded with every import and decision ("user:Manmeet"). Automatic changes are recorded as "rules:<fingerprint>". There is no login: this is a one-day build, and the brief asks that every change be traceable, not access-controlled. Real authentication is the first thing to add before wider use.
+
+## 11. The review queue
+
+**One item at a time**, most consequential first: possible duplicates (they change which house is which), then price conflicts and proposed changes, then values out of line, then missing critical values, then truncated ZIPs and the rest. Items can be skipped for later and filtered by problem type, using the same names as the import report.
+
+**What approve, reject and edit mean, per kind of item:**
+
+| Item | Approve | Reject | Edit |
+|---|---|---|---|
+| Sources tied | Use the suggested value (when the track record supports one; section 6) | — | Pick one of the values, or type one |
+| Proposed change | Accept the new value | Keep the current value | Type a value |
+| Value cleared as out of line | Keep it cleared (non-critical fields only) | Restore the original | Type a value |
+| Value flagged but kept | Keep it | Clear it (non-critical fields only) | Type a value |
+| Truncated ZIP, ambiguous date | — | — | Pick a candidate, or type one |
+| Missing price or ZIP | — | — | Type a value |
+| Possible duplicate | Same house (choose the address to keep) | Different houses | — |
+
+- **No choice leaves a critical field empty.** A house without a price or ZIP can never be ready, so "clear it" and "leave it empty" aren't offered for those fields, and the store refuses them too. **Exclude this property** (with a reason) is available on every item. It keeps the house out of the clean export, closes its items, survives later imports, and can be undone from the Properties page, which reopens the items.
+- **Typed values go through the same checks as imports.** `7523` for a Missouri ZIP is refused, and so is `$12` for a price; the message says why. Address, city and state aren't edited in review, because they decide which house it is; merging is how you fix a wrong address.
+- **A decision sets the property's value, and that value then counts as approved:** a later import can't overwrite it silently; a different value becomes a proposed change. Decisions are also stored separately (who, when, which item, note) for the audit trail and a future replay. They are deliberately **not** applied to later imports as permanent overrides, because that would freeze the field: a real price change would never be noticed.
+- **A question already answered isn't asked again.** If a reviewer rejected "$199,000" for a house and the next file sends $199,000 again, no new item is opened; a different value is a new question. "Different houses" is remembered for the pair.
+- **"Same house"** links the two keys, so future records for either address go to the kept house. The records are moved and the house is re-merged. The kept house's values stand, and every value the other house had that differs becomes a proposed change, so nothing disagrees silently. The other house's last values are kept in the audit trail.
+- **Two people on the same item:** the item is locked while a decision is saved; the second person is told who resolved it, and nothing changes.
+- **Items saved by an earlier version** stored values only as display text ("$322,000"). The queue reads values back from that text when the raw value is missing, so older items keep their buttons. The first step-4 version silently showed no buttons for them; changes to what items store must keep reading what's already in the database.
+- **Display:** years and ZIPs are shown without thousands separators ("2009", not "2,009"), in the queue and in messages alike.
+- **Who:** the name entered in the sidebar is recorded with every decision. It is kept in the session across pages; the first version lost it when the page changed, which left every button disabled.
+
+## 12. Storage and deployment
 
 - **Production:** Postgres on Neon, connected with the pooled connection string (hostname contains `-pooler`). Neon's Free plan suspends the database after 5 minutes idle, so SQLAlchemy uses `pool_pre_ping=True` to replace connections closed during sleep. Schema setup uses the direct (non-pooled) string.
-- **Tests and local development:** SQLite. The same SQLAlchemy code runs on both; only `DATABASE_URL` changes.
-- **App:** Streamlit. Its local disk is not relied on for anything that must persist.
+- **Tests and local development:** SQLite by default. The same SQLAlchemy code runs on both; only the URL changes. Set `TEST_DATABASE_URL` to run the storage tests against Postgres, ideally a Neon branch made for testing (the tests drop and recreate tables). The suite also passes on a local Postgres 16.
+- **Connection settings for Neon:** `pool_pre_ping` and a 4-minute recycle (Neon suspends after 5 idle minutes); auto-prepared statements are turned off, which is the safe setting behind Neon's PgBouncer pooler.
+- **Tables** are created with `python -m propclean.db init` (via `DATABASE_URL_DIRECT` when set). `python -m propclean.db check` tests the connection. There are no formal migrations. The one schema change so far (review items opened by a review action have no import) is applied by `init_db` with an `ALTER TABLE` that's safe to repeat, tested against tables created by the earlier version.
+- **Column names:** the value columns are called `data`, not `values`, because `values` is an SQL keyword and clashes with SQLAlchemy names.
+- **One import, one transaction:** the import, its raw records, property changes, review items and audit events are written together or not at all (tested by forcing a failure halfway). A file identical to one already imported is refused (matched by SHA-256 hash).
+- **Round trips:** an import writes properties, status changes and settled review items in batches, so it uses about 18 database round trips however big the file is (it was 255 for the sample file, one or two per property). Over the network to Neon that's the difference between about 2 seconds and about 25.
+- **Review items across imports:** an open item about a missing or cleared value is closed as `resolved_by_import` when a later import supplies the value. An item whose finding is repeated stays open, with no duplicate. An item replaced by a different finding on the same field is marked `superseded`.
+- **App:** Streamlit, on Streamlit Community Cloud. Its local disk is not relied on for anything that must persist.
+- **Python 3.12** on Community Cloud (its default, and what the test suite runs on). The code needs 3.10 or newer.
+- **`requirements.txt` is only what the app needs;** `requirements-dev.txt` adds pytest. Community Cloud reads `requirements.txt` before `pyproject.toml`, which only configures pytest.
+- **`tzdata` is a requirement.** Without a system timezone database, Python's timezone lookup fails and times silently fall back to UTC. That was tested by hiding the database, and it reproduced the "Dec 24" bug. The package supplies the data either way.
+- **Access:** there's no login, so anyone who can open the app can import and decide. Restricting viewers (a private app with invited emails) is the deployment-time control; real sign-in is the first thing to add for wider use.
+
+## Build plan
+
+1. **Validation, merge and near-miss detection** (done; 204 tests). The merged values of all 30 reference houses match the clean file exactly, except P030's price, which is left for review.
+2. **Storage** on Neon/SQLite (done; 220 tests in total, storage tests also pass on Postgres 16): imports, raw records, properties, audit events, review decisions, key links, "different houses" pairs.
+3. **Import screen** (done): upload, options (default source, reference data), refusal messages, and a report per import: a one-sentence headline; found / fixed automatically / needs a person per problem type; how dates were read; ignored columns; sources worst-first with "compared with last time". A read-only review queue and the **export** page (CSV, ready-only by default) came with it, since both were small.
+4. **Review queue** (done; 290 tests, the storage and review ones also on Postgres 16): one item at a time with approve, reject and edit; a side-by-side view for possible duplicates; a Properties page with each house's values, raw records and full history. See section 11.
+5. ~~Export~~ (done in step 3).
+6. **Deploy** (ready): README with run, test and deploy steps; runtime and dev requirements split; a clean install passes all 299 tests.
+7. **Stretch:** Rules page, import rollback button, a trend chart per source (the overall trend and each source's change since its last import are done).
 
 ## Not doing (yet)
 
