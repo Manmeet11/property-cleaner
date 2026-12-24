@@ -5,6 +5,7 @@ Database:      DATABASE_URL in the environment or in .streamlit/secrets.toml
 """
 from __future__ import annotations
 
+import html
 import os
 from datetime import date, datetime, timezone
 from typing import Any
@@ -146,7 +147,9 @@ def render_report(imp: dict, imports: list[dict], store: Store) -> None:
         if score["note"]:
             st.caption(score["note"])
     with right:
-        st.markdown(f"### {headline(summary)}")
+        # Bold body text rather than a heading: a heading runs to 7 lines on a phone (and gets a link icon).
+        st.markdown(f"<p style='font-size:1.2rem;font-weight:600;line-height:1.45;margin:0'>"
+                    f"{html.escape(headline(summary), quote=False)}</p>", unsafe_allow_html=True)
     who = imp["imported_by"].removeprefix("user:")
     st.caption(f"Imported by {who} on {format_time(imp['imported_at'], tz)}. Rules version {imp['rules_fingerprint']}.")
 
