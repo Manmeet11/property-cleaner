@@ -4,6 +4,8 @@ Takes messy property listings from several sources and produces data people can 
 
 **Live app:** https://property-cleaner-manmeet.streamlit.app/
 
+The live app starts empty. To try it, download [data/messy-properties.csv](data/messy-properties.csv) (on GitHub, open it and click "Download raw file") and upload it on the Imports page. [data/test-unseen.csv](data/test-unseen.csv) is a second file with problems the sample doesn't have.
+
 **Why it works the way it does:** [DECISION-LOG.md](DECISION-LOG.md) is the one-page summary. [DECISIONS.md](DECISIONS.md) has every rule, threshold and trade-off in detail, with the evidence from the sample data behind it.
 
 ## What a manager sees
